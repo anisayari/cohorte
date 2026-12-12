@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getModel, getOpenAI } from "@/lib/openai";
+import type { PersonaAnalysis, PersonaLineAnnotation } from "@/lib/script-analysis";
 import { z } from "zod";
 import { zodTextFormat } from "openai/helpers/zod";
 
@@ -22,23 +23,6 @@ type IndexedLine = {
   start: number; // offset in plain text
   end: number;   // exclusive
   text: string;
-};
-
-type PersonaLineAnnotation = {
-  line: number; // 1-based, clamped server-side
-  comment: string; // short, comment-style
-  category: "praise" | "suggestion" | "issue" | "question";
-  severity: "low" | "medium" | "high";
-  reaction?: "like" | "dislike"; // optional quick reaction for this line
-};
-
-type PersonaAnalysis = {
-  persona_name: string;
-  overall: {
-    comment: string; // short YouTube-style comment on the video
-    liked: boolean;  // viewer would thumbs-up the video
-  };
-  annotations: PersonaLineAnnotation[];
 };
 
 const SYSTEM_ANALYST = `
@@ -154,14 +138,11 @@ export async function POST(req: NextRequest) {
         text: { format: zodTextFormat(PersonaAnalysisZ, "persona_line_analysis") },
       });
 
-      const parsed = (resp as any).output_parsed as z.infer<typeof PersonaAnalysisZ> | undefined;
-      let final: PersonaAnalysis = parsed
-        ? (parsed as unknown as PersonaAnalysis)
-        : {
-            persona_name: personaName,
-            overall: { comment: "", liked: false },
-            annotations: [],
-          };
+      const final: PersonaAnalysis = resp.output_parsed ?? {
+        persona_name: personaName,
+        overall: { comment: "", liked: false },
+        annotations: [],
+      };
 
       // Clamp lines to range and coerce
       final.persona_name = final.persona_name || personaName;
@@ -176,7 +157,7 @@ export async function POST(req: NextRequest) {
         severity: (a.severity === "low" || a.severity === "medium" || a.severity === "high")
           ? a.severity
           : "medium",
-        reaction: (a as any).reaction === "like" || (a as any).reaction === "dislike" ? (a as any).reaction : undefined,
+        reaction: a.reaction === "like" || a.reaction === "dislike" ? a.reaction : undefined,
       }));
       // Deduplicate by line, prefer issues/suggestions and higher severity
       const catRank: Record<"praise"|"suggestion"|"issue"|"question", number> = {
@@ -260,9 +241,9 @@ export async function POST(req: NextRequest) {
       final.annotations = uniq;
 
       // Normalize overall
-      final.overall = final.overall || { comment: "", liked: false } as any;
+      final.overall = final.overall || { comment: "", liked: false };
       final.overall.comment = (final.overall.comment ?? "").toString().slice(0, 140);
-      if (typeof (final.overall as any).liked !== 'boolean') (final.overall as any).liked = false;
+      if (typeof final.overall.liked !== 'boolean') final.overall.liked = false;
 
       // Balanced thumbs logic tuned for a realistic middle ground
       const count = (cat: 'praise'|'suggestion'|'issue'|'question', sev?: 'low'|'medium'|'high') =>
@@ -276,12 +257,12 @@ export async function POST(req: NextRequest) {
       if (final.overall.liked === true) {
         // Basculer à false seulement s'il y a un vrai problème
         if (issuesHigh >= 1 || (issuesMed >= 3 && praises === 0) || (issuesMed >= 2 && issuesLow >= 2 && praises === 0)) {
-          (final.overall as any).liked = false;
+          final.overall.liked = false;
         }
       } else {
         // Basculer à true si c'est globalement correct
         if (issuesHigh === 0 && (praises >= 1 || issuesMed <= 1)) {
-          (final.overall as any).liked = true;
+          final.overall.liked = true;
         }
       }
 
@@ -293,7 +274,7 @@ export async function POST(req: NextRequest) {
       { lines: lines.map(({ line, start, end, text }) => ({ line, start, end, text })), analyses: results },
       { status: 200 }
     );
-  } catch (err: any) {
-    return NextResponse.json({ error: err?.message || "Unexpected error" }, { status: 500 });
+  } catch (err) {
+    return NextResponse.json({ error: err instanceof Error ? err.message : "Unexpected error" }, { status: 500 });
   }
 }

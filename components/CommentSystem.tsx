@@ -1,13 +1,13 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect } from 'react';
 import { CommentStorage, CommentThread as CommentThreadType } from '@/lib/comment-storage';
 import CommentThread from './CommentThread';
 
 interface CommentSystemProps {
   documentId: string;
   editorRef: React.RefObject<HTMLDivElement>;
-  personas?: any[];
+  personas?: React.ComponentProps<typeof CommentThread>['personas'];
   onAnalyzeSelection?: (text: string, threadId: string) => void;
 }
 

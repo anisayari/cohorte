@@ -12,8 +12,10 @@ import CommentsRail from '@/components/CommentsRail';
 import SelectionPopup from '@/components/SelectionPopup';
 import PersonaCommentModal from '@/components/PersonaCommentModal';
 import { ConversationStorage, Conversation } from '@/lib/conversation-storage';
-import { CommentStorage } from '@/lib/comment-storage';
-import { ScriptAnalysis, type AnalysisResponse } from '@/lib/script-analysis';
+import { CommentStorage, type CommentThread } from '@/lib/comment-storage';
+import { ScriptAnalysis, personaFeedback, type AnalysisResponse, type PersonaAnalysis } from '@/lib/script-analysis';
+import { highlightScript, withoutHighlights } from '@/lib/script-highlights';
+import { renderPdfPages } from '@/lib/pdf-pages';
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
 
@@ -37,8 +39,7 @@ export default function EditorPage() {
   const [genRunning, setGenRunning] = useState(false);
   const [genProgress, setGenProgress] = useState(0);
   const [genList, setGenList] = useState<Persona[]>([]);
-  const [selectedText, setSelectedText] = useState<string>('');
-  const [insights, setInsights] = useState<any[]>([]);
+  const [insights, setInsights] = useState<PersonaAnalysis[]>([]);
   const totalToGenerate = 5;
   const [savedPops, setSavedPops] = useState<{ id: string; seed: string; createdAt: number; personas: Persona[] }[]>([]);
   const [selectedPopId, setSelectedPopId] = useState<string>('');
@@ -71,17 +72,6 @@ export default function EditorPage() {
     setContent(html);
   }, [invalidateAnalysis]);
 
-  useEffect(() => {
-    // Load or create initial conversation
-    const conversations = ConversationStorage.getAllConversations();
-    if (conversations.length > 0) {
-      const latest = conversations[0];
-      loadConversationContent(latest);
-    } else {
-      createNewConversation();
-    }
-  }, []);
-
   // Lock background scroll when modal is open
   useEffect(() => {
     const prev = document.body.style.overflow;
@@ -97,8 +87,6 @@ export default function EditorPage() {
     const handleSelectionChange = () => {
       const selection = window.getSelection();
       if (selection && selection.toString()) {
-        setSelectedText(selection.toString());
-        
         // Check formatting of selected text
         const range = selection.getRangeAt(0);
         const container = range.commonAncestorContainer;
@@ -187,42 +175,19 @@ export default function EditorPage() {
     if (!editorRef.current) return;
     
     try {
-      // Create a clone of the editor content
-      const element = editorRef.current;
-      const canvas = await html2canvas(element, {
-        backgroundColor: '#ffffff',
-        scale: 2,
-        logging: false,
-        useCORS: true
+      const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+      const width = pdf.internal.pageSize.getWidth() - 20;
+      const height = pdf.internal.pageSize.getHeight() - 20;
+      let firstPage = true;
+      await renderPdfPages(editorRef.current, height / width, async (page, y, sliceHeight) => {
+        const canvas = await html2canvas(page, {
+          backgroundColor: '#ffffff', scale: 2, logging: false, useCORS: true, y, height: sliceHeight,
+        });
+        if (!firstPage) pdf.addPage();
+        firstPage = false;
+        pdf.addImage(canvas, 'PNG', 10, 10, width, canvas.height * width / canvas.width, undefined, 'FAST');
       });
-      
-      const imgData = canvas.toDataURL('image/png');
-      const pdf = new jsPDF({
-        orientation: 'portrait',
-        unit: 'mm',
-        format: 'a4'
-      });
-      
-      const pageWidth = pdf.internal.pageSize.getWidth();
-      const pageHeight = pdf.internal.pageSize.getHeight();
-      const imgWidth = pageWidth - 20; // 10mm margins
-      const imgHeight = (canvas.height * imgWidth) / canvas.width;
-      
-      let heightLeft = imgHeight;
-      let position = 10; // Top margin
-      
-      // Add first page
-      pdf.addImage(imgData, 'PNG', 10, position, imgWidth, imgHeight);
-      heightLeft -= (pageHeight - 20);
-      
-      // Add additional pages if needed
-      while (heightLeft > 0) {
-        position = heightLeft - imgHeight;
-        pdf.addPage();
-        pdf.addImage(imgData, 'PNG', 10, position, imgWidth, imgHeight);
-        heightLeft -= (pageHeight - 20);
-      }
-      
+
       // Generate filename with timestamp
       const timestamp = new Date().toISOString().slice(0, 19).replace(/:/g, '-');
       const filename = `document_${timestamp}.pdf`;
@@ -234,18 +199,6 @@ export default function EditorPage() {
     }
   };
 
-  // No-op: plain text is read directly from contentEditable when needed
-
-
-  function aggregateCategory(scores: number[], tones: string[]): 'good' | 'neutral' | 'bad' {
-    const avg = scores.reduce((a, b) => a + b, 0) / Math.max(1, scores.length);
-    const exciteBoost = tones.filter(t => t === 'exciting').length / Math.max(1, tones.length) * 10;
-    const adj = Math.max(0, Math.min(100, avg + exciteBoost));
-    if (adj >= 70) return 'good';
-    if (adj <= 40) return 'bad';
-    return 'neutral';
-  }
-
   const handleAnalyze = async () => {
     const text = (editorRef.current?.innerText || '').trim();
     if (!text) {
@@ -255,34 +208,27 @@ export default function EditorPage() {
 
     const applyAnalysis = (data: AnalysisResponse) => {
       const serverLines: { line: number; start: number; end: number; text: string }[] = data.lines || [];
-      const analyses: any[] = data.analyses || [];
+      const analyses = data.analyses ?? [];
       setInsights(analyses);
 
-      type Ann = { persona: string; category: 'praise'|'suggestion'|'issue'|'question'; severity: 'low'|'medium'|'high'; comment: string; reaction?: 'like'|'dislike' };
+      type Ann = { persona: string; comment: string };
       const byLine = new Map<number, Ann[]>();
       for (const a of analyses) {
         const persona = String(a.persona_name || '');
-        const anns: any[] = Array.isArray(a.annotations) ? a.annotations : [];
+        const anns = Array.isArray(a.annotations) ? a.annotations : [];
         for (const it of anns) {
           const l = Number(it.line) || 1;
-          const ann: Ann = { persona, category: it.category, severity: it.severity, comment: String(it.comment || ''), reaction: it.reaction };
+          const ann: Ann = { persona, comment: String(it.comment || '') };
           const arr = byLine.get(l) || [];
           arr.push(ann);
           byLine.set(l, arr);
         }
       }
 
-      const escapeHtml = (s: string) => s
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;');
-      const severityRank: Record<string, number> = { low: 1, medium: 2, high: 3 };
-      const categoryPriority: Record<string, number> = { issue: 4, suggestion: 3, question: 2, praise: 1 };
-
       // Build threads from annotations (AI-only comments)
       const docId = currentConversation?.id || 'default';
       const allThreads = CommentStorage.getAllThreads(docId);
-      const byOffsetKey = new Map<string, any>();
+      const byOffsetKey = new Map<string, CommentThread>();
       for (const t of allThreads) byOffsetKey.set(`${t.startOffset}-${t.endOffset}`, t);
 
       // Map line number to thread id
@@ -313,20 +259,10 @@ export default function EditorPage() {
 
       window.dispatchEvent(new CustomEvent('threadsUpdated'));
 
-      let html = '';
-      const linesArr = serverLines.length > 0 ? serverLines : text.split('\n').map((t, i) => ({ line: i+1, text: t } as any));
-      for (const ln of linesArr) {
-        const anns = byLine.get(ln.line) || [];
-        const safe = escapeHtml(ln.text);
-        if (anns.length === 0) {
-          html += `${safe}<br/>`;
-        } else {
-          const threadId = threadIdByLine.get(ln.line) || '';
-          html += `<span class=\"line-annotated\" data-thread-id=\"${threadId}\">${safe}</span><br/>`;
-        }
-      }
+      if (!editorRef.current) return;
+      const { html, highlighted } = highlightScript(editorRef.current, text, threadIdByLine);
       setContent(html);
-      setHasHighlights(true);
+      setHasHighlights(highlighted);
     };
 
     try {
@@ -405,13 +341,8 @@ export default function EditorPage() {
   };
 
   const handleClearHighlights = () => {
-    const text = (editorRef.current?.innerText || '').replace(/\r\n|\r|\n/g, '\n');
-    const safe = text
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/\n/g, '<br/>');
-    handleContentChange(safe);
+    if (!editorRef.current) return;
+    handleContentChange(withoutHighlights(editorRef.current).innerHTML);
     setHasHighlights(false);
   };
 
@@ -428,7 +359,7 @@ export default function EditorPage() {
     loadConversationContent(newConv);
   };
 
-  const loadConversationContent = (conversation: Conversation) => {
+  const loadConversationContent = useCallback((conversation: Conversation) => {
     const previous = conversation.messages[conversation.messages.length - 1];
     try {
       const state = previous?.role === 'assistant' ? JSON.parse(previous.content) : {};
@@ -451,7 +382,18 @@ export default function EditorPage() {
     } catch {
       setStorageError(true);
     }
-  };
+  }, [invalidateAnalysis]);
+
+  useEffect(() => {
+    try {
+      const [latest] = ConversationStorage.getAllConversations();
+      const initial = latest ?? ConversationStorage.createNewConversation();
+      if (!latest) ConversationStorage.saveConversation(initial);
+      loadConversationContent(initial);
+    } catch {
+      setStorageError(true);
+    }
+  }, [loadConversationContent]);
 
   const handleAnalyzeSelection = async (text: string) => {
     if (!personas || personas.length === 0) {
@@ -494,28 +436,18 @@ export default function EditorPage() {
       if (!res.ok) throw new Error(data?.error || 'API error');
 
       // Add persona comments (use most severe annotation, fallback to overall summary)
-      const analyses = data.analyses || [];
-      const sevRank: Record<string, number> = { low: 1, medium: 2, high: 3 };
-      analyses.forEach((analysis: any, index: number) => {
+      const analyses: PersonaAnalysis[] = data.analyses ?? [];
+      analyses.forEach((result, index) => {
         const persona = personas[index];
-        const anns: any[] = Array.isArray(analysis.annotations) ? analysis.annotations : [];
-        let textOut = '';
-        if (anns.length > 0) {
-          const top = anns.slice().sort((a, b) => sevRank[b.severity] - sevRank[a.severity])[0];
-          textOut = `[${top.category}/${top.severity}] ${top.comment}`;
-        } else if (analysis.overall?.comment) {
-          textOut = `Overall: ${analysis.overall.comment}`;
-        } else {
-          textOut = 'No specific feedback.';
-        }
+        if (!persona) return;
         CommentStorage.addComment(thread.id, {
-          text: textOut,
+          text: personaFeedback(result),
           author: `${persona.first_name} ${persona.last_name}`,
           authorType: 'ai',
-          personaId: persona.id
+          personaId: persona.id,
         });
       });
-      
+
       // Clear selection
       selection.removeAllRanges();
     } catch (e) {
@@ -591,27 +523,16 @@ export default function EditorPage() {
         if (!res.ok) throw new Error(data?.error || 'API error');
 
         // Add persona comments
-        const analyses = data.analyses || [];
-        interface AnalysisResult {
-        judgments?: {
-          reasoning?: string;
-          rationale?: string;
-          sentiment_score: number;
-          tone?: string;
-        }[];
-      }
-      analyses.forEach((analysis: AnalysisResult, index: number) => {
-          if (analysis.judgments && analysis.judgments.length > 0) {
-            const judgment = analysis.judgments[0];
-            const persona = selectedPersonas[index];
-            
-            CommentStorage.addComment(thread.id, {
-              text: `${judgment.reasoning || judgment.rationale} (Sentiment: ${judgment.sentiment_score}/100)`,
-              author: `${persona.first_name} ${persona.last_name}`,
-              authorType: 'ai',
-              personaId: persona.id
-            });
-          }
+        const analyses: PersonaAnalysis[] = data.analyses ?? [];
+        analyses.forEach((result, index) => {
+          const persona = selectedPersonas[index];
+          if (!persona) return;
+          CommentStorage.addComment(thread.id, {
+            text: personaFeedback(result),
+            author: `${persona.first_name} ${persona.last_name}`,
+            authorType: 'ai',
+            personaId: persona.id,
+          });
         });
       } catch (e) {
         console.error('Error during persona analysis:', e);
@@ -625,52 +546,6 @@ export default function EditorPage() {
     
     // Trigger refresh
     window.dispatchEvent(new CustomEvent('threadsUpdated'));
-  };
-
-  const handleAnalyzeSelectionForComment = async (text: string, threadId: string) => {
-    if (!personas || personas.length === 0) {
-      alert('Please generate personas first');
-      return;
-    }
-
-    try {
-      const res = await fetch('/api/analyze', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ 
-          text: text, 
-          personas: personas.slice(0, 3) // Analyze with the first 3 personas
-        })
-      });
-      
-      const data = await res.json();
-      if (!res.ok) throw new Error(data?.error || 'API error');
-
-      // Add persona comments with new schema
-      const analyses = data.analyses || [];
-      const sevRank: Record<string, number> = { low: 1, medium: 2, high: 3 };
-      analyses.forEach((analysis: any, index: number) => {
-        const persona = personas[index];
-        const anns: any[] = Array.isArray(analysis.annotations) ? analysis.annotations : [];
-        let textOut = '';
-        if (anns.length > 0) {
-          const top = anns.slice().sort((a, b) => sevRank[b.severity] - sevRank[a.severity])[0];
-          textOut = `[${top.category}/${top.severity}] ${top.comment}`;
-        } else if (analysis.overall?.comment) {
-          textOut = `Overall: ${analysis.overall.comment}`;
-        } else {
-          textOut = 'No specific feedback.';
-        }
-        CommentStorage.addComment(threadId, {
-          text: textOut,
-          author: `${persona.first_name} ${persona.last_name}`,
-          authorType: 'ai',
-          personaId: persona.id
-        });
-      });
-    } catch (e) {
-      console.error('Error during analysis:', e);
-    }
   };
 
   const saveCurrentState = useCallback(() => {

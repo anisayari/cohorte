@@ -127,3 +127,52 @@ test('a failure of the current analysis remains visible and leaves the draft alo
   await assert.rejects(analysis.run('Text', [], assert.fail), /Analysis unavailable/);
   assert.equal(analysis.active, false);
 });
+
+test('analysis anchors keep inline styles, repeated lines, page breaks and emoji in order', async () => {
+  const { matchHighlights } = await import('../lib/script-highlights.ts');
+  const ids = new Map([[1, 'first'], [3, 'second'], [4, 'last']]);
+  assert.deepEqual(matchHighlights(
+    'First bold\n\nSecond page 🎥\nFirst bold',
+    ['First ', 'bold', 'Second\u00a0page 🎥', 'First bold'],
+    ids,
+  ), [
+    { node: 0, start: 0, end: 5, threadId: 'first' },
+    { node: 1, start: 0, end: 4, threadId: 'first' },
+    { node: 2, start: 0, end: 14, threadId: 'second' },
+    { node: 3, start: 0, end: 10, threadId: 'last' },
+  ]);
+});
+
+test('one node can hold multiple lines without guessing offsets for changed text', async () => {
+  const { matchHighlights } = await import('../lib/script-highlights.ts');
+  const ids = new Map([[1, 'first'], [3, 'last']]);
+  const text = 'One\nTwo\nThree';
+  assert.deepEqual(matchHighlights(text, [text], ids), [
+    { node: 0, start: 0, end: 3, threadId: 'first' },
+    { node: 0, start: 8, end: 13, threadId: 'last' },
+  ]);
+  assert.deepEqual(matchHighlights(text, ['One', 'Two'], ids), []);
+  assert.deepEqual(matchHighlights(text, ['One', 'Two', 'Changed'], ids), []);
+  assert.deepEqual(matchHighlights(text, ['One', 'Two', 'Three', '!'], ids), []);
+});
+
+test('PDF pages do not repeat or skip rows when a line crosses the bottom margin', async () => {
+  const { pageSlices } = await import('../lib/pdf-pages.ts');
+  assert.deepEqual(pageSlices(200, 100, []), [{ top: 0, height: 100 }, { top: 100, height: 100 }]);
+  assert.deepEqual(pageSlices(240, 100, [{top: 92.5, bottom: 106.5}]), [
+    { top: 0, height: 92 }, { top: 92, height: 100 }, { top: 192, height: 48 },
+  ]);
+  assert.equal(pageSlices(241, 100, [{top: 0, bottom: 241}]).length, 3);
+  assert.throws(() => pageSlices(100, 0, []), /Invalid PDF page size/);
+});
+
+test('selection feedback uses the current line annotation schema and keeps its order', async () => {
+  const { personaFeedback } = await import('../lib/script-analysis.ts');
+  const annotations = [
+    { category: 'praise', severity: 'low', comment: 'Nice intro' },
+    { category: 'issue', severity: 'high', comment: 'Explain this' },
+  ];
+  assert.equal(personaFeedback({ annotations }), '[issue/high] Explain this');
+  assert.equal(annotations[0].category, 'praise');
+  assert.equal(personaFeedback({ annotations: [], overall: {comment: 'Clear'} }), 'Overall: Clear');
+});

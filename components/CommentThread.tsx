@@ -13,7 +13,7 @@ interface CommentThreadProps {
   onDelete: () => void;
   onDeleteComment: (commentId: string) => void;
   onClose: () => void;
-  personas?: {first_name: string; last_name: string}[];
+  personas?: { id?: string; first_name: string; last_name: string }[];
 }
 
 export default function CommentThread({

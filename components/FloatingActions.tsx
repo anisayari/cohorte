@@ -68,6 +68,7 @@ export default function FloatingActions({
       {canClear && (
         <Tooltip text="Clear analysis highlights" position="top">
           <button
+            aria-label="Clear analysis highlights"
             onClick={onClearHighlights}
             className="
               p-3 rounded-2xl

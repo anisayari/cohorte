@@ -16,8 +16,6 @@ import {
   ChevronDown,
   IndentIncrease,
   IndentDecrease,
-  Users,
-  BarChart3
 } from 'lucide-react';
 import Tooltip from './Tooltip';
 
@@ -55,6 +53,7 @@ export default function EditorToolbar({
 
         <Tooltip text="Undo" position="bottom">
           <button
+            aria-label="Undo"
             onClick={() => onFormat('undo')}
             className="p-2 hover:bg-gray-100 rounded transition-colors text-gray-700"
           >
@@ -64,6 +63,7 @@ export default function EditorToolbar({
         
         <Tooltip text="Redo" position="bottom">
           <button
+            aria-label="Redo"
             onClick={() => onFormat('redo')}
             className="p-2 hover:bg-gray-100 rounded transition-colors text-gray-700"
           >
@@ -73,6 +73,7 @@ export default function EditorToolbar({
 
         <Tooltip text="Save as PDF" position="bottom">
           <button
+            aria-label="Save as PDF"
             onClick={onSavePdf}
             className="p-2 hover:bg-gray-100 rounded transition-colors text-gray-700"
           >
@@ -84,6 +85,7 @@ export default function EditorToolbar({
 
         <div className="relative">
           <select
+            aria-label="Font family"
             value={fontFamily}
             onChange={(e) => onFontFamily(e.target.value)}
             className="appearance-none px-3 py-1.5 pr-8 hover:bg-gray-100 rounded transition-colors cursor-pointer text-sm text-gray-700 bg-white border border-gray-200"
@@ -99,6 +101,7 @@ export default function EditorToolbar({
 
         <div className="relative">
           <select
+            aria-label="Font size"
             value={fontSize}
             onChange={(e) => onFontSize(e.target.value)}
             className="appearance-none px-3 py-1.5 pr-8 hover:bg-gray-100 rounded transition-colors cursor-pointer text-sm text-gray-700 bg-white border border-gray-200"
@@ -116,6 +119,7 @@ export default function EditorToolbar({
 
         <Tooltip text="Bold" position="bottom">
           <button
+            aria-label="Bold"
             onClick={() => onFormat('bold')}
             className={`p-2 hover:bg-gray-100 rounded transition-colors text-gray-700 ${isBold ? 'bg-gray-200 text-gray-900' : ''}`}
           >
@@ -125,6 +129,7 @@ export default function EditorToolbar({
 
         <Tooltip text="Italic" position="bottom">
           <button
+            aria-label="Italic"
             onClick={() => onFormat('italic')}
             className={`p-2 hover:bg-gray-100 rounded transition-colors text-gray-700 ${isItalic ? 'bg-gray-200 text-gray-900' : ''}`}
           >
@@ -134,6 +139,7 @@ export default function EditorToolbar({
 
         <Tooltip text="Underline" position="bottom">
           <button
+            aria-label="Underline"
             onClick={() => onFormat('underline')}
             className={`p-2 hover:bg-gray-100 rounded transition-colors text-gray-700 ${isUnderline ? 'bg-gray-200 text-gray-900' : ''}`}
           >
@@ -145,6 +151,7 @@ export default function EditorToolbar({
 
         <Tooltip text="Align left" position="bottom">
           <button
+            aria-label="Align left"
             onClick={() => onFormat('left')}
             className={`p-2 hover:bg-gray-100 rounded transition-colors text-gray-700 ${textAlign === 'left' ? 'bg-gray-200 text-gray-900' : ''}`}
           >
@@ -154,6 +161,7 @@ export default function EditorToolbar({
 
         <Tooltip text="Center" position="bottom">
           <button
+            aria-label="Center"
             onClick={() => onFormat('center')}
             className={`p-2 hover:bg-gray-100 rounded transition-colors text-gray-700 ${textAlign === 'center' ? 'bg-gray-200 text-gray-900' : ''}`}
           >
@@ -163,6 +171,7 @@ export default function EditorToolbar({
 
         <Tooltip text="Align right" position="bottom">
           <button
+            aria-label="Align right"
             onClick={() => onFormat('right')}
             className={`p-2 hover:bg-gray-100 rounded transition-colors text-gray-700 ${textAlign === 'right' ? 'bg-gray-200 text-gray-900' : ''}`}
           >
@@ -172,6 +181,7 @@ export default function EditorToolbar({
 
         <Tooltip text="Justify" position="bottom">
           <button
+            aria-label="Justify"
             onClick={() => onFormat('justify')}
             className={`p-2 hover:bg-gray-100 rounded transition-colors text-gray-700 ${textAlign === 'justify' ? 'bg-gray-200 text-gray-900' : ''}`}
           >
@@ -183,6 +193,7 @@ export default function EditorToolbar({
 
         <Tooltip text="Bullet list" position="bottom">
           <button
+            aria-label="Bullet list"
             onClick={() => onFormat('unorderedList')}
             className="p-2 hover:bg-gray-100 rounded transition-colors text-gray-700"
           >
@@ -192,6 +203,7 @@ export default function EditorToolbar({
 
         <Tooltip text="Numbered list" position="bottom">
           <button
+            aria-label="Numbered list"
             onClick={() => onFormat('orderedList')}
             className="p-2 hover:bg-gray-100 rounded transition-colors text-gray-700"
           >
@@ -201,6 +213,7 @@ export default function EditorToolbar({
 
         <Tooltip text="Decrease indent" position="bottom">
           <button
+            aria-label="Decrease indent"
             onClick={() => onFormat('outdent')}
             className="p-2 hover:bg-gray-100 rounded transition-colors text-gray-700"
           >
@@ -210,6 +223,7 @@ export default function EditorToolbar({
 
         <Tooltip text="Increase indent" position="bottom">
           <button
+            aria-label="Increase indent"
             onClick={() => onFormat('indent')}
             className="p-2 hover:bg-gray-100 rounded transition-colors text-gray-700"
           >

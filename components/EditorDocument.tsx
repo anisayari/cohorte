@@ -34,6 +34,8 @@ const EditorDocument = forwardRef<HTMLDivElement, EditorDocumentProps>(
       // matching DOM during typing, so the active selection stays in place.
       if (ref && 'current' in ref && ref.current && ref.current.innerHTML !== content) {
         ref.current.innerHTML = content;
+        // The comments rail needs the new anchors, not the pre-render DOM.
+        window.dispatchEvent(new Event('threadsUpdated'));
       }
     }, [content, ref]);
 

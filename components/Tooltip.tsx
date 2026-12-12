@@ -26,11 +26,14 @@ export default function Tooltip({ text, children, position = 'top' }: TooltipPro
   };
 
   return (
-    <div className="relative inline-block">
-      {React.cloneElement(children, {
-        onMouseEnter: () => setVisible(true),
-        onMouseLeave: () => setVisible(false),
-      })}
+    <div
+      className="relative inline-block"
+      onMouseEnter={() => setVisible(true)}
+      onMouseLeave={() => setVisible(false)}
+      onFocus={() => setVisible(true)}
+      onBlur={() => setVisible(false)}
+    >
+      {children}
       {visible && (
         <div className={`absolute z-[70] pointer-events-none ${positionClasses[position]}`}>
           <div className="relative backdrop-blur-xl bg-gray-800/90 text-white text-xs px-2 py-1 rounded-lg whitespace-nowrap">

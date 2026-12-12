@@ -109,11 +109,10 @@ export async function POST(req: NextRequest) {
       text: { format: zodTextFormat(PersonasObjectZ, "personas_object") },
     });
 
-    const parsedObj = (completion as any).output_parsed as z.infer<typeof PersonasObjectZ> | undefined;
-    let parsed: Persona[] = Array.isArray(parsedObj?.personas) ? parsedObj!.personas : [];
+    const parsed = completion.output_parsed?.personas ?? [];
 
     // Light normalization for UI stability
-    const personas: Persona[] = (parsed || []).slice(0, count).map((p) => ({
+    const personas: Persona[] = parsed.slice(0, count).map((p) => ({
       mini_description: (p?.mini_description ?? "").toString().slice(0, 200),
       first_name: (p?.first_name ?? "").toString(),
       last_name: (p?.last_name ?? "").toString(),
@@ -132,9 +131,9 @@ export async function POST(req: NextRequest) {
     }));
 
     return NextResponse.json({ personas }, { status: 200 });
-  } catch (err: any) {
+  } catch (err) {
     return NextResponse.json(
-      { error: err?.message || "Unexpected error" },
+      { error: err instanceof Error ? err.message : "Unexpected error" },
       { status: 500 }
     );
   }

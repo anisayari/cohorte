@@ -6,7 +6,7 @@ interface Persona {
   first_name: string;
   last_name: string;
   city: string;
-  mini_description: string;
+  mini_description?: string;
 }
 
 interface PersonaModalProps {
@@ -63,7 +63,7 @@ export default function PersonaModal({ open, onClose, onConfirm, generating, pro
                     <div key={i} className="py-1">
                       <span className="font-medium">{p.first_name} {p.last_name}</span>
                       <span className="opacity-70"> • {p.city}</span>
-                      <span className="opacity-70"> — {p.mini_description}</span>
+                      {p.mini_description && <span className="opacity-70"> — {p.mini_description}</span>}
                     </div>
                   ))}
                 </div>
@@ -81,7 +81,7 @@ export default function PersonaModal({ open, onClose, onConfirm, generating, pro
                     <div key={i} className="py-1">
                       <span className="font-medium">{p.first_name} {p.last_name}</span>
                       <span className="opacity-70"> • {p.city}</span>
-                      <span className="opacity-70"> — {p.mini_description}</span>
+                      {p.mini_description && <span className="opacity-70"> — {p.mini_description}</span>}
                     </div>
                   ))}
                 </div>

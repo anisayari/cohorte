@@ -88,7 +88,7 @@ export default function PersonaDetailsModal({ isOpen, onClose, persona }: Person
               <p className="text-sm font-medium text-gray-700">Family status</p>
               <p className="text-gray-900">
                 {persona.marital_status}
-                {persona.children > 0 && ` • ${persona.children} child${persona.children > 1 ? 'ren' : ''}`}
+                {persona.children !== undefined && persona.children > 0 && ` • ${persona.children} child${persona.children > 1 ? 'ren' : ''}`}
               </p>
             </div>
           </div>

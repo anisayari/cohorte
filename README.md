@@ -1,33 +1,22 @@
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
-## Personas & Analysis (New)
+## Personas and script analysis
 
-Two API routes and UI actions let you generate personas and analyze text with persona‑driven judgments and structured outputs.
+Set `OPENAI_API_KEY` in your server environment (for example, in `.env.local`).
+`OPENAI_MODEL` defaults to `gpt-5`. Generation and analysis send text to OpenAI
+through the server. Writing and exporting a local draft do not need an API key.
 
-API routes:
-
-- `POST /api/personas` — Generate personas via OpenAI with structured JSON. Body: `{ count?: number, hints?: { locale?: string, theme?: string, constraints?: string[] } }`. Response: `{ personas: Persona[] }` where each persona includes `mini_description`, `first_name`, `last_name`, `city`, `salary_eur`, `biography`.
-- `POST /api/analyze` — Analyze text for one or more personas and return judgments per chunk. Body: `{ text: string, personas: Persona[] }`. Response: `{ chunks: {index,start,end,text}[], analyses: PersonaAnalysis[] }`.
-
-Configuration:
-
-- Set `OPENAI_API_KEY` in your environment (e.g., `.env.local`).
-- Optional: `OPENAI_MODEL` (default `gpt-5`).
-
-UI:
-
-- In the editor (`/editor`), you can:
-  - "Generate population (5)": create 5 personas and list them below the editor.
-  - "Analyze": send the editor’s text to `/api/analyze` with the personas and highlight chunks:
-    - Green: very good
-    - Red: not good
-    - Yellow: mixed/neutral
-
-Notes:
-
-- Highlighting aggregates sentiment and tone across personas.
-- Uses `chat.completions` with `response_format: json_object` to enforce structured JSON.
-- Run `npm install` to install the new `openai` dependency.
+- **Generate personas** calls `POST /api/personas` with `{ count, seed, hints? }`.
+  The editor requests five profiles and receives `{ personas }`.
+- **Analyze** calls `POST /api/analyze` with `{ text, personas }`. The response
+  contains `lines` with one-based line numbers and offsets, and `analyses` with
+  each persona's overall feedback and individual annotations. An empty persona
+  list uses a neutral reader.
+- Selecting a comment in the side panel focuses its line. Repeating an analysis
+  or clearing highlights preserves inline styles, lists and page breaks.
+- **Save as PDF** exports A4 pages with 10 mm margins. Explicit page breaks
+  start new sheets, including blank pages. Longer sections flow onto additional
+  sheets. PDFs contain rendered images, so text is not selectable.
 
 ## Getting Started
 
@@ -74,5 +63,11 @@ storage permissions or free space. Invalid stored histories are left intact.
 Editing the text, changing personas or opening a script cancels the current
 whole-script analysis. A late response cannot replace the active draft.
 
-Run the offline storage and analysis tests with Node.js 24 using
+Run the offline storage, analysis and PDF pagination tests with Node.js 24 using
 `node --test tests/storage.test.mjs`. They use in-memory fixtures.
+
+To check the editor with a sample script, type a line with a bold word, add a
+page and repeat the line. Export and verify that the PDF contains two sheets.
+After analysis, select the first comment, clear the highlights and reload the
+saved draft. Both copies of the line, the bold text and the page break should
+still be present. Use a simulated analysis response for an offline check.

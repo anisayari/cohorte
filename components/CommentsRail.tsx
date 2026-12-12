@@ -1,11 +1,11 @@
 'use client';
 
-import React, { useEffect, useMemo, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import { CommentStorage, CommentThread as CommentThreadType } from '@/lib/comment-storage';
 
 type CommentsRailProps = {
   documentId: string;
-  editorRef: React.RefObject<HTMLDivElement>;
+  editorRef: React.RefObject<HTMLDivElement | null>;
   rightOffsetPx?: number; // space to keep from right edge (e.g., persona sidebar width)
 };
 
@@ -55,12 +55,12 @@ export default function CommentsRail({ documentId, editorRef, rightOffsetPx = 33
     const onThreads = () => refresh();
     window.addEventListener('scroll', onScroll);
     window.addEventListener('resize', onResize);
-    window.addEventListener('threadsUpdated', onThreads as any);
+    window.addEventListener('threadsUpdated', onThreads);
     const id = setInterval(refresh, 2500);
     return () => {
       window.removeEventListener('scroll', onScroll);
       window.removeEventListener('resize', onResize);
-      window.removeEventListener('threadsUpdated', onThreads as any);
+      window.removeEventListener('threadsUpdated', onThreads);
       clearInterval(id);
     };
   }, [refresh]);
@@ -70,12 +70,12 @@ export default function CommentsRail({ documentId, editorRef, rightOffsetPx = 33
     if (!el) return;
     // Clear any previous focus highlight
     el.querySelectorAll('.line-annotated.focused').forEach((n) => n.classList.remove('focused'));
-    let span = el.querySelector(`.line-annotated[data-thread-id="${t.id}"]`) as HTMLElement | null;
-    if (!span) span = el.querySelector(`.comment-highlight[data-thread-id="${t.id}"]`) as HTMLElement | null;
-    if (!span) return;
-    span.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    span.classList.add('focused');
-    setTimeout(() => span.classList.remove('focused'), 1600);
+    const spans = el.querySelectorAll<HTMLElement>(
+      `.line-annotated[data-thread-id="${t.id}"], .comment-highlight[data-thread-id="${t.id}"]`
+    );
+    spans[0]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    spans.forEach(span => span.classList.add('focused'));
+    setTimeout(() => spans.forEach(span => span.classList.remove('focused')), 1600);
   };
 
   // No manual replies — AI-only comments
