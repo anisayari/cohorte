@@ -13,6 +13,7 @@ import SelectionPopup from '@/components/SelectionPopup';
 import PersonaCommentModal from '@/components/PersonaCommentModal';
 import { ConversationStorage, Conversation } from '@/lib/conversation-storage';
 import { CommentStorage } from '@/lib/comment-storage';
+import { ScriptAnalysis, type AnalysisResponse } from '@/lib/script-analysis';
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
 
@@ -30,6 +31,7 @@ export default function EditorPage() {
   }
   const [personas, setPersonas] = useState<Persona[]>([]);
   const [analyzing, setAnalyzing] = useState(false);
+  const [analysis] = useState(() => new ScriptAnalysis());
   const [hasHighlights, setHasHighlights] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [genRunning, setGenRunning] = useState(false);
@@ -55,6 +57,19 @@ export default function EditorPage() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [personaSidebarOpen, setPersonaSidebarOpen] = useState(true);
   const [currentConversation, setCurrentConversation] = useState<Conversation | null>(null);
+
+  useEffect(() => () => analysis.cancel(), [analysis]);
+
+  const invalidateAnalysis = useCallback(() => {
+    if (!analysis.active) return;
+    analysis.cancel();
+    setAnalyzing(false);
+  }, [analysis]);
+
+  const handleContentChange = useCallback((html: string) => {
+    invalidateAnalysis();
+    setContent(html);
+  }, [invalidateAnalysis]);
 
   useEffect(() => {
     // Load or create initial conversation
@@ -232,21 +247,13 @@ export default function EditorPage() {
   }
 
   const handleAnalyze = async () => {
-    try {
-      setAnalyzing(true);
-      const text = (editorRef.current?.innerText || '').trim();
-      if (!text) {
-        alert('Please enter text to analyze.');
-        return;
-      }
-      const res = await fetch('/api/analyze', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text, personas })
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data?.error || 'API error');
+    const text = (editorRef.current?.innerText || '').trim();
+    if (!text) {
+      alert('Please enter text to analyze.');
+      return;
+    }
 
+    const applyAnalysis = (data: AnalysisResponse) => {
       const serverLines: { line: number; start: number; end: number; text: string }[] = data.lines || [];
       const analyses: any[] = data.analyses || [];
       setInsights(analyses);
@@ -320,11 +327,16 @@ export default function EditorPage() {
       }
       setContent(html);
       setHasHighlights(true);
+    };
+
+    try {
+      setAnalyzing(true);
+      await analysis.run(text, personas, applyAnalysis);
     } catch (e) {
       console.error(e);
       alert('Analysis failed');
     } finally {
-      setAnalyzing(false);
+      if (!analysis.active) setAnalyzing(false);
     }
   };
 
@@ -364,6 +376,7 @@ export default function EditorPage() {
       if (built.length === 0) throw new Error('No personas generated');
       setGenList(built);
       setGenProgress(1);
+      invalidateAnalysis();
       setPersonas(built);
       // persist population
       const pop = { id: crypto.randomUUID(), seed: seed || '', createdAt: Date.now(), personas: built };
@@ -385,6 +398,7 @@ export default function EditorPage() {
   const loadPopulation = (id: string) => {
     const pop = savedPops.find(p => p.id === id);
     if (pop) {
+      invalidateAnalysis();
       setPersonas(pop.personas);
       setSelectedPopId(pop.id);
     }
@@ -397,7 +411,7 @@ export default function EditorPage() {
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
       .replace(/\n/g, '<br/>');
-    setContent(safe);
+    handleContentChange(safe);
     setHasHighlights(false);
   };
 
@@ -423,6 +437,7 @@ export default function EditorPage() {
           ('personas' in state && !Array.isArray(state.personas))) {
         throw new Error('Invalid script');
       }
+      invalidateAnalysis();
       lastSavedState.current = JSON.stringify({
         content: state.content ?? '', personas: state.personas ?? [], hasHighlights: state.hasHighlights === true,
       });
@@ -716,6 +731,7 @@ export default function EditorPage() {
         insights={insights}
         onDeletePersonas={(indices) => {
           const newPersonas = personas.filter((_, i) => !indices.includes(i));
+          invalidateAnalysis();
           setPersonas(newPersonas);
           // Update localStorage if using saved population
           if (selectedPopId && typeof window !== 'undefined') {
@@ -753,7 +769,7 @@ export default function EditorPage() {
       <EditorDocument
         ref={editorRef}
         content={content}
-        onContentChange={setContent}
+        onContentChange={handleContentChange}
       />
       <CommentsRail
         documentId={currentConversation?.id || 'default'}

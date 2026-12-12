@@ -71,6 +71,8 @@ conversation messages. Changes are saved after one second of inactivity, on
 page exit and before changing scripts. A storage warning means the current
 edit may only be in memory. Copy your work before leaving and check browser
 storage permissions or free space. Invalid stored histories are left intact.
+Editing the text, changing personas or opening a script cancels the current
+whole-script analysis. A late response cannot replace the active draft.
 
-Run the offline storage tests with Node.js 24 using
+Run the offline storage and analysis tests with Node.js 24 using
 `node --test tests/storage.test.mjs`. They use in-memory fixtures.
