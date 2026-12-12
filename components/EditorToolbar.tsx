@@ -48,8 +48,8 @@ export default function EditorToolbar({
   const fontFamilies = ['Arial', 'Times New Roman', 'Courier New', 'Georgia', 'Verdana', 'Comic Sans MS'];
 
   return (
-    <div className="backdrop-blur-md bg-white/70 border-b border-gray-200/50 sticky top-0 z-50">
-      <div className="px-4 py-2 flex items-center gap-1 flex-wrap">
+    <div className="backdrop-blur-md bg-white/70 border-b border-gray-200/50 sticky top-12 xl:top-0 z-20">
+      <div className="px-4 py-2 flex items-center gap-1 flex-wrap max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:[&>*]:shrink-0">
 
         <Tooltip text="Undo" position="bottom">
           <button

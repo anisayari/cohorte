@@ -1,6 +1,6 @@
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ConversationStorage as storage } from '../lib/conversation-storage.ts';
+import { ConversationStorage as storage, isPersonaList, readPopulations } from '../lib/conversation-storage.ts';
 import { ScriptAnalysis } from '../lib/script-analysis.ts';
 
 let raw;
@@ -175,4 +175,106 @@ test('selection feedback uses the current line annotation schema and keeps its o
   assert.equal(personaFeedback({ annotations }), '[issue/high] Explain this');
   assert.equal(annotations[0].category, 'praise');
   assert.equal(personaFeedback({ annotations: [], overall: {comment: 'Clear'} }), 'Overall: Clear');
+});
+
+test('each tab reopens its selected script without changing the order of recent edits', t => {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
+  t.after(() => {
+    if (descriptor) Object.defineProperty(globalThis, 'sessionStorage', descriptor);
+    else delete globalThis.sessionStorage;
+  });
+  const first = storage.createNewConversation();
+  first.updatedAt = '2000-01-01T00:00:00Z';
+  storage.saveConversation(first);
+  const recent = storage.saveCopy('newer contents', 'Newer');
+  const tabs = new Map();
+  let tab = 1;
+  Object.defineProperty(globalThis, 'sessionStorage', {
+    configurable: true,
+    value: {
+      getItem() { return tabs.get(tab) ?? null; },
+      setItem(key, value) { tabs.set(tab, value); },
+    },
+  });
+  const before = raw;
+  storage.rememberOpenScript(first.id);
+  tab = 2;
+  assert.equal(storage.getOpenScript().id, recent.id);
+  storage.rememberOpenScript(recent.id);
+  tab = 1;
+  assert.equal(storage.getOpenScript().id, first.id);
+  assert.equal(raw, before);
+  storage.deleteConversation(first.id);
+  assert.equal(storage.getOpenScript().id, recent.id);
+  Object.defineProperty(globalThis, 'sessionStorage', {
+    configurable: true,
+    get() { throw new Error('Storage disabled'); },
+  });
+  assert.doesNotThrow(() => storage.rememberOpenScript(recent.id));
+  assert.equal(storage.getOpenScript().id, recent.id);
+});
+
+test('a stale draft never overwrites a newer edit and can be saved as a separate script', () => {
+  const script = storage.saveCopy('base', 'Original');
+  assert.equal(storage.saveDraft(script.id, 'remote', 'Title', 'base'), true);
+  const otherEdit = raw;
+  assert.equal(storage.saveDraft(script.id, 'local', 'Title', 'base'), false);
+  assert.equal(storage.saveDraft(script.id, 'remote', 'Title', 'base'), true);
+  assert.equal(raw, otherEdit);
+  const before = writes;
+  const copy = storage.saveCopy('local', 'Copy');
+  assert.equal(writes, before + 1);
+  assert.notEqual(copy.id, script.id);
+  assert.equal(storage.getConversation(copy.id).messages.at(-1).content, 'local');
+  assert.equal(storage.getConversation(script.id).messages.at(-1).content, 'remote');
+});
+
+test('a rename preserves the draft base and a deleted script reports an unsuccessful save', () => {
+  const script = storage.createNewConversation();
+  storage.saveConversation(script);
+  storage.updateConversationTitle(script.id, 'Chosen name');
+  assert.equal(storage.saveDraft(script.id, 'first', 'Auto', null), true);
+  assert.equal(storage.getConversation(script.id).title, 'Chosen name');
+  storage.deleteConversation(script.id);
+  const after = raw;
+  assert.equal(storage.saveDraft(script.id, 'unsaved', 'Deleted', 'first'), false);
+  assert.equal(raw, after);
+});
+
+test('a batch delete and optional blank replacement use one all-or-nothing write', () => {
+  const a = storage.saveCopy('one', 'A');
+  const b = storage.saveCopy('two', 'B');
+  const c = storage.saveCopy('three', 'C');
+  const blank = storage.createNewConversation();
+  const ids = new Set([a.id, b.id]);
+  const before = raw;
+  const write = localStorage.setItem;
+  localStorage.setItem = () => { throw new Error('Storage full'); };
+  assert.throws(() => storage.deleteConversations(ids, blank), /Storage full/);
+  assert.equal(raw, before);
+  assert.throws(() => storage.saveCopy('unsaved', 'D'), /Storage full/);
+  assert.equal(raw, before);
+  localStorage.setItem = write;
+  const start = writes;
+  storage.deleteConversations(ids, blank);
+  assert.equal(writes, start + 1);
+  assert.deepEqual(JSON.parse(raw).map(s => s.id), [c.id, blank.id]);
+});
+
+
+test('invalid saved profiles are rejected before rendering or overwriting storage', () => {
+  const profile = { first_name: 'Sample', last_name: 'Reader', age: 30, city: 'City', profession: 'Writer' };
+  const entry = { id: 'one', seed: '', createdAt: 123, personas: [profile] };
+  raw = JSON.stringify([entry]);
+  assert.deepEqual(readPopulations(), [entry]);
+  for (const invalid of [null, {}, { ...profile, values: 'wrong' }, { ...profile, bio: {} }]) {
+    assert.equal(isPersonaList([invalid]), false);
+    raw = JSON.stringify([{ ...entry, personas: [invalid] }]);
+    assert.throws(() => readPopulations(), /Invalid saved populations/);
+  }
+  for (const invalid of [null, {}, { ...entry, seed: 1 }]) {
+    raw = JSON.stringify([invalid]);
+    assert.throws(() => readPopulations(), /Invalid saved populations/);
+  }
+  assert.equal(writes, 0);
 });

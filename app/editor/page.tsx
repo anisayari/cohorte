@@ -11,7 +11,10 @@ import FloatingActions from '@/components/FloatingActions';
 import CommentsRail from '@/components/CommentsRail';
 import SelectionPopup from '@/components/SelectionPopup';
 import PersonaCommentModal from '@/components/PersonaCommentModal';
-import { ConversationStorage, Conversation } from '@/lib/conversation-storage';
+import {
+  ConversationStorage, isPersonaList, readPopulations,
+  type Conversation, type Persona, type Population,
+} from '@/lib/conversation-storage';
 import { CommentStorage, type CommentThread } from '@/lib/comment-storage';
 import { ScriptAnalysis, personaFeedback, type AnalysisResponse, type PersonaAnalysis } from '@/lib/script-analysis';
 import { highlightScript, withoutHighlights } from '@/lib/script-highlights';
@@ -21,16 +24,6 @@ import html2canvas from 'html2canvas';
 
 export default function EditorPage() {
   const [content, setContent] = useState<string>('');
-  interface Persona {
-    id?: string;
-    first_name: string;
-    last_name: string;
-    age: number;
-    city: string;
-    profession: string;
-    values?: string[];
-    mini_description?: string;
-  }
   const [personas, setPersonas] = useState<Persona[]>([]);
   const [analyzing, setAnalyzing] = useState(false);
   const [analysis] = useState(() => new ScriptAnalysis());
@@ -41,7 +34,8 @@ export default function EditorPage() {
   const [genList, setGenList] = useState<Persona[]>([]);
   const [insights, setInsights] = useState<PersonaAnalysis[]>([]);
   const totalToGenerate = 5;
-  const [savedPops, setSavedPops] = useState<{ id: string; seed: string; createdAt: number; personas: Persona[] }[]>([]);
+  const [savedPops, setSavedPops] = useState<Population[]>([]);
+  const [populationError, setPopulationError] = useState(false);
   const [selectedPopId, setSelectedPopId] = useState<string>('');
   const [commentModalOpen, setCommentModalOpen] = useState(false);
   const [commentModalText, setCommentModalText] = useState<string>('');
@@ -54,10 +48,36 @@ export default function EditorPage() {
   const editorRef = useRef<HTMLDivElement>(null);
   
   const lastSavedState = useRef<string | null>(null);
-  const [storageError, setStorageError] = useState(false);
-  const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [personaSidebarOpen, setPersonaSidebarOpen] = useState(true);
+  const savedContent = useRef<string | null>(null);
+  const [storageError, setStorageError] = useState<'unavailable' | 'create' | 'save' | 'changed' | 'profiles' | null>(null);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [personaSidebarOpen, setPersonaSidebarOpen] = useState(false);
+  const [compact, setCompact] = useState(true);
   const [currentConversation, setCurrentConversation] = useState<Conversation | null>(null);
+
+  useEffect(() => {
+    const wide = window.matchMedia('(min-width: 1280px)');
+    const updateLayout = () => {
+      setCompact(!wide.matches);
+      setSidebarOpen(wide.matches);
+      setPersonaSidebarOpen(wide.matches);
+    };
+    updateLayout();
+    wide.addEventListener('change', updateLayout);
+    return () => wide.removeEventListener('change', updateLayout);
+  }, []);
+
+  useEffect(() => {
+    if (!compact || (!sidebarOpen && !personaSidebarOpen)) return;
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setSidebarOpen(false);
+        setPersonaSidebarOpen(false);
+      }
+    };
+    window.addEventListener('keydown', dismiss);
+    return () => window.removeEventListener('keydown', dismiss);
+  }, [compact, sidebarOpen, personaSidebarOpen]);
 
   useEffect(() => () => analysis.cancel(), [analysis]);
 
@@ -279,10 +299,10 @@ export default function EditorPage() {
   // Load saved populations on mount
   useEffect(() => {
     try {
-      const key = 'cohorte_populations_v1';
-      const arr = JSON.parse(localStorage.getItem(key) || '[]');
-      if (Array.isArray(arr)) setSavedPops(arr);
-    } catch {}
+      setSavedPops(readPopulations());
+    } catch {
+      setPopulationError(true);
+    }
   }, []);
 
   const openGenerateModal = () => {
@@ -308,8 +328,8 @@ export default function EditorPage() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data?.error || 'API error');
-      const built: Persona[] = Array.isArray(data?.personas) ? data.personas : [];
-      if (built.length === 0) throw new Error('No personas generated');
+      const built: unknown = data?.personas;
+      if (!isPersonaList(built) || built.length === 0) throw new Error('No personas generated');
       setGenList(built);
       setGenProgress(1);
       invalidateAnalysis();
@@ -317,12 +337,16 @@ export default function EditorPage() {
       // persist population
       const pop = { id: crypto.randomUUID(), seed: seed || '', createdAt: Date.now(), personas: built };
       const key = 'cohorte_populations_v1';
-      const existing = JSON.parse(localStorage.getItem(key) || '[]');
-      existing.unshift(pop);
-      const trimmed = existing.slice(0, 20);
-      localStorage.setItem(key, JSON.stringify(trimmed));
-      setSavedPops(trimmed);
-      setSelectedPopId(pop.id);
+      try {
+        const trimmed = [pop, ...readPopulations()].slice(0, 20);
+        localStorage.setItem(key, JSON.stringify(trimmed));
+        setSavedPops(trimmed);
+        setSelectedPopId(pop.id);
+        setPopulationError(false);
+      } catch {
+        setSelectedPopId('');
+        setPopulationError(true);
+      }
     } catch (e) {
       console.error(e);
       alert('Failed to generate personas');
@@ -351,9 +375,9 @@ export default function EditorPage() {
     const newConv = ConversationStorage.createNewConversation();
     try {
       ConversationStorage.saveConversation(newConv);
-      setStorageError(false);
+      setStorageError(null);
     } catch {
-      setStorageError(true);
+      setStorageError('create');
       return;
     }
     loadConversationContent(newConv);
@@ -364,36 +388,43 @@ export default function EditorPage() {
     try {
       const state = previous?.role === 'assistant' ? JSON.parse(previous.content) : {};
       if (!state || typeof state !== 'object' || Array.isArray(state) ||
-          ('content' in state && typeof state.content !== 'string') ||
-          ('personas' in state && !Array.isArray(state.personas))) {
+          ('content' in state && typeof state.content !== 'string')) {
         throw new Error('Invalid script');
       }
+      // Keep recoverable text separate from a damaged record. Only an
+      // explicit copy can write it back, leaving the original untouched.
+      const damaged = 'personas' in state && !isPersonaList(state.personas);
       invalidateAnalysis();
-      lastSavedState.current = JSON.stringify({
+      lastSavedState.current = damaged ? null : JSON.stringify({
         content: state.content ?? '', personas: state.personas ?? [], hasHighlights: state.hasHighlights === true,
       });
-      setCurrentConversation(conversation);
+      savedContent.current = previous?.role === 'assistant' ? previous.content : null;
+      ConversationStorage.rememberOpenScript(conversation.id);
+      if (!window.matchMedia('(min-width: 1280px)').matches) setSidebarOpen(false);
+      setCurrentConversation(damaged ? null : conversation);
       setContent(state.content ?? '');
-      setPersonas(state.personas ?? []);
+      setPersonas(damaged ? [] : state.personas ?? []);
       setHasHighlights(state.hasHighlights === true);
       setInsights([]);
       setSelectedPopId('');
-      setStorageError(false);
+      setStorageError(damaged ? 'profiles' : null);
     } catch {
-      setStorageError(true);
+      setStorageError('unavailable');
     }
   }, [invalidateAnalysis]);
 
-  useEffect(() => {
+  const openInitialScript = useCallback(() => {
     try {
-      const [latest] = ConversationStorage.getAllConversations();
+      const latest = ConversationStorage.getOpenScript();
       const initial = latest ?? ConversationStorage.createNewConversation();
       if (!latest) ConversationStorage.saveConversation(initial);
       loadConversationContent(initial);
     } catch {
-      setStorageError(true);
+      setStorageError('unavailable');
     }
   }, [loadConversationContent]);
+
+  useEffect(openInitialScript, [openInitialScript]);
 
   const handleAnalyzeSelection = async (text: string) => {
     if (!personas || personas.length === 0) {
@@ -549,56 +580,125 @@ export default function EditorPage() {
   };
 
   const saveCurrentState = useCallback(() => {
-    if (!currentConversation) return true;
+    if (!currentConversation) {
+      if (!content && !personas.length) return true;
+      // A storage error on first load may have left an editable, unbound
+      // draft. Keep it on screen until the writer explicitly saves a copy.
+      setStorageError(previous => previous ?? 'unavailable');
+      return false;
+    }
     try {
       const state = JSON.stringify({ content, personas, hasHighlights });
       if (state === lastSavedState.current) return true;
       const firstLine = editorRef.current?.innerText.split('\n')[0] ?? '';
-      ConversationStorage.saveDraft(currentConversation.id, state, firstLine);
+      if (!ConversationStorage.saveDraft(currentConversation.id, state, firstLine, savedContent.current)) {
+        setStorageError('changed');
+        return false;
+      }
       lastSavedState.current = state;
-      setStorageError(false);
+      savedContent.current = state;
+      setStorageError(null);
       return true;
     } catch {
-      setStorageError(true);
+      setStorageError('save');
       return false;
     }
   }, [currentConversation, content, personas, hasHighlights]);
 
-  // Keep the delayed write for typing, but flush before a tab closes or a
-  // different document replaces the editor's contents.
+  const saveCopy = () => {
+    try {
+      const firstLine = editorRef.current?.innerText.split('\n')[0] ?? '';
+      // Comment anchors belong to the original script only.
+      const copy = editorRef.current ? withoutHighlights(editorRef.current).innerHTML : content;
+      const state = JSON.stringify({ content: copy, personas, hasHighlights: false });
+      loadConversationContent(ConversationStorage.saveCopy(state, firstLine));
+    } catch {
+      setStorageError('unavailable');
+    }
+  };
+
   useEffect(() => {
-    if (!currentConversation) return;
+    if (!currentConversation && !content && !personas.length) return;
     const timer = window.setTimeout(saveCurrentState, 1000);
     const flush = () => { saveCurrentState(); };
+    const onVisibility = () => { if (document.hidden) flush(); };
+    const beforeUnload = (event: BeforeUnloadEvent) => {
+      if (!saveCurrentState()) {
+        event.preventDefault();
+        event.returnValue = true;
+      }
+    };
+    window.addEventListener('beforeunload', beforeUnload);
     window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
       window.clearTimeout(timer);
+      window.removeEventListener('beforeunload', beforeUnload);
       window.removeEventListener('pagehide', flush);
+      document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [currentConversation, saveCurrentState]);
+  }, [currentConversation, content, personas.length, saveCurrentState]);
 
+  const retry = storageError === 'create' ? createNewConversation
+    : storageError === 'save' ? () => { if (saveCurrentState()) setStorageError(null); }
+    : storageError === 'unavailable' && !currentConversation && !content && !personas.length
+      ? openInitialScript : null;
+
+  const panelOpen = compact && (sidebarOpen || personaSidebarOpen);
   return (
     <div className="min-h-screen bg-gray-100">
       {storageError && (
-        <div role="alert" className="fixed top-3 left-1/2 -translate-x-1/2 z-50 bg-red-50 text-red-900 p-3 rounded shadow">
-          Script storage unavailable, full or damaged. Copy your text before leaving this page.
+        <div role="alert" className="fixed bottom-28 left-1/2 -translate-x-1/2 z-50 w-[calc(100%-2rem)] max-w-lg bg-red-50 text-red-900 p-3 rounded shadow text-sm">
+          {storageError === 'changed'
+            ? 'This script changed or was deleted in another tab. Save a copy to keep your draft.'
+            : storageError === 'profiles'
+              ? 'The saved profiles are damaged. Save a copy of the script without those profiles.'
+              : 'Script storage unavailable, full or damaged. Copy your text before leaving this page.'}
+          <div className="flex flex-wrap gap-3 mt-2">
+            {retry && <button className="underline" onClick={retry}>Retry</button>}
+            {(content || personas.length > 0 || currentConversation) && (
+              <button onClick={saveCopy} className="font-medium underline">Save a copy</button>
+            )}
+          </div>
         </div>
+      )}
+      {panelOpen && (
+        <button
+          aria-label="Close side panel"
+          className="fixed inset-0 bg-black/20 z-35"
+          onClick={() => { setSidebarOpen(false); setPersonaSidebarOpen(false); }}
+        />
       )}
       <ConversationSidebar
         currentConversationId={currentConversation?.id || null}
-        onStorageError={() => setStorageError(true)}
+        onStorageError={() => setStorageError('unavailable')}
         onSelectConversation={(id) => {
           if (!saveCurrentState()) return;
           const conv = ConversationStorage.getConversation(id);
           if (conv) loadConversationContent(conv);
+          else setStorageError('unavailable');
         }}
         onNewConversation={createNewConversation}
+        onDeleteConversations={(ids) => {
+          const replacement = currentConversation && ids.has(currentConversation.id)
+            ? ConversationStorage.createNewConversation() : undefined;
+          try {
+            ConversationStorage.deleteConversations(ids, replacement);
+            if (replacement) loadConversationContent(replacement);
+            return true;
+          } catch {
+            setStorageError('unavailable');
+            return false;
+          }
+        }}
         isOpen={sidebarOpen}
+        hideToggle={compact && personaSidebarOpen}
         onToggle={() => setSidebarOpen(!sidebarOpen)}
       />
       <PersonaSidebar
         personas={personas}
         isOpen={personaSidebarOpen}
+        hideToggle={compact && sidebarOpen}
         onToggle={() => setPersonaSidebarOpen(!personaSidebarOpen)}
         savedPops={savedPops}
         selectedPopId={selectedPopId}
@@ -610,25 +710,28 @@ export default function EditorPage() {
           setPersonas(newPersonas);
           // Update localStorage if using saved population
           if (selectedPopId && typeof window !== 'undefined') {
-            const key = 'cohorte_populations_v1';
-            const pops = JSON.parse(localStorage.getItem(key) || '[]');
-            const popIndex = pops.findIndex((p: {id: string}) => p.id === selectedPopId);
-            if (popIndex !== -1) {
-              if (newPersonas.length === 0) {
-                // Delete the entire population if all personas are deleted
-                pops.splice(popIndex, 1);
-                setSelectedPopId('');
-              } else {
-                // Otherwise just update the personas
-                pops[popIndex].personas = newPersonas;
+            try {
+              const pops = readPopulations();
+              const popIndex = pops.findIndex(p => p.id === selectedPopId);
+              if (popIndex !== -1) {
+                if (newPersonas.length === 0) {
+                  pops.splice(popIndex, 1);
+                  setSelectedPopId('');
+                } else {
+                  pops[popIndex].personas = newPersonas;
+                }
+                localStorage.setItem('cohorte_populations_v1', JSON.stringify(pops));
+                setSavedPops(pops);
+                setPopulationError(false);
               }
-              localStorage.setItem(key, JSON.stringify(pops));
-              setSavedPops(pops);
+            } catch {
+              setPopulationError(true);
             }
           }
         }}
       />
-      <div className={`transition-all duration-300 ${sidebarOpen ? 'ml-72' : 'ml-0'} ${personaSidebarOpen ? 'mr-80' : 'mr-0'}`}>
+      <div inert={panelOpen} className={`transition-all duration-300 ${sidebarOpen ? 'xl:ml-72' : ''} ${personaSidebarOpen ? 'xl:mr-80' : ''}`}>
+      <div className="h-12 xl:hidden" />
       <EditorToolbar
         isBold={isBold}
         isItalic={isItalic}
@@ -641,6 +744,9 @@ export default function EditorPage() {
         onFontFamily={handleFontFamily}
         onSavePdf={handleSavePdf}
       />
+      {populationError && !storageError && (
+        <p role="status" className="text-center text-sm text-gray-800 p-2">Saved populations unavailable</p>
+      )}
       <EditorDocument
         ref={editorRef}
         content={content}

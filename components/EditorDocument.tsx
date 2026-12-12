@@ -57,7 +57,7 @@ const EditorDocument = forwardRef<HTMLDivElement, EditorDocumentProps>(
     };
 
     return (
-      <div className="flex flex-col items-center py-8 px-4">
+      <div className="flex flex-col items-center pt-8 pb-32 px-4">
           <div className="w-full max-w-4xl mb-4">
             <div className="bg-white shadow-lg rounded-sm" style={{ minHeight: '1056px' }}>
               <div
@@ -67,7 +67,7 @@ const EditorDocument = forwardRef<HTMLDivElement, EditorDocumentProps>(
                 aria-label="Script"
                 contentEditable
                 suppressContentEditableWarning
-                className="outline-none p-24 min-h-full"
+                className="outline-none p-5 sm:p-12 xl:p-24 min-h-full"
                 style={{
                   fontFamily: 'Arial, sans-serif',
                   fontSize: '16px',

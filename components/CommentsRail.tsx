@@ -17,6 +17,7 @@ type PositionedComment = {
 
 export default function CommentsRail({ documentId, editorRef, rightOffsetPx = 336 }: CommentsRailProps) {
   const [items, setItems] = useState<PositionedComment[]>([]);
+  const [unavailable, setUnavailable] = useState(false);
   // No manual replies; AI-only comments
 
   const loadThreads = useCallback(() => CommentStorage.getAllThreads(documentId), [documentId]);
@@ -42,10 +43,18 @@ export default function CommentsRail({ documentId, editorRef, rightOffsetPx = 33
   }, [editorRef]);
 
   const refresh = useCallback(() => {
-    const threads = loadThreads();
-    // Sort by visual order but render in normal flow to avoid overlap
-    const pos = computePositions(threads);
-    setItems(pos);
+    try {
+      const positions = computePositions(loadThreads());
+      if (positions.some(({ comment }) =>
+        typeof comment?.author !== 'string' || typeof comment?.text !== 'string'
+      )) throw new Error('Invalid comments');
+      setItems(positions);
+      setUnavailable(false);
+    } catch {
+      // Damaged or unavailable comments must not unmount the writing surface.
+      setItems([]);
+      setUnavailable(true);
+    }
   }, [loadThreads, computePositions]);
 
   useEffect(() => {
@@ -56,12 +65,12 @@ export default function CommentsRail({ documentId, editorRef, rightOffsetPx = 33
     window.addEventListener('scroll', onScroll);
     window.addEventListener('resize', onResize);
     window.addEventListener('threadsUpdated', onThreads);
-    const id = setInterval(refresh, 2500);
+    window.addEventListener('storage', onThreads);
     return () => {
       window.removeEventListener('scroll', onScroll);
       window.removeEventListener('resize', onResize);
       window.removeEventListener('threadsUpdated', onThreads);
-      clearInterval(id);
+      window.removeEventListener('storage', onThreads);
     };
   }, [refresh]);
 
@@ -80,6 +89,13 @@ export default function CommentsRail({ documentId, editorRef, rightOffsetPx = 33
 
   // No manual replies — AI-only comments
 
+  if (unavailable) {
+    return (
+      <p role="status" className="fixed bottom-2 left-1/2 -translate-x-1/2 text-xs bg-white text-gray-800 rounded px-2">
+        Comments unavailable
+      </p>
+    );
+  }
   if (items.length === 0) return null;
 
   return (

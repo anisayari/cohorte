@@ -9,7 +9,9 @@ interface ConversationSidebarProps {
   currentConversationId: string | null;
   onSelectConversation: (id: string) => void;
   onNewConversation: () => void;
+  onDeleteConversations: (ids: ReadonlySet<string>) => boolean;
   isOpen: boolean;
+  hideToggle: boolean;
   onToggle: () => void;
   onStorageError: () => void;
 }
@@ -18,7 +20,9 @@ export default function ConversationSidebar({
   currentConversationId,
   onSelectConversation,
   onNewConversation,
+  onDeleteConversations,
   isOpen,
+  hideToggle,
   onToggle,
   onStorageError
 }: ConversationSidebarProps) {
@@ -57,13 +61,7 @@ export default function ConversationSidebar({
   };
 
   const confirmDelete = () => {
-    try {
-      selectedIds.forEach(id => ConversationStorage.deleteConversation(id));
-    } catch {
-      onStorageError();
-      return;
-    }
-    if (currentConversationId && selectedIds.has(currentConversationId)) onNewConversation();
+    if (!onDeleteConversations(selectedIds)) return;
     loadConversations();
     setSelectedIds(new Set());
     setSelectMode(false);
@@ -128,8 +126,15 @@ export default function ConversationSidebar({
 
   return (
     <>
-      <div 
-        className={`fixed left-0 top-0 h-full bg-white border-r border-gray-200 transition-all duration-300 z-40 shadow-sm ${
+      <div className="fixed inset-x-0 top-0 h-12 z-30 bg-white px-14 flex items-center justify-center xl:hidden">
+        <span className="truncate text-sm font-medium text-gray-800">
+          {conversations.find(script => script.id === currentConversationId)?.title || 'Script'}
+        </span>
+      </div>
+      <div
+        id="scripts-panel"
+        inert={!isOpen}
+        className={`fixed max-w-[calc(100vw-3.5rem)] left-0 top-0 h-full bg-white border-r border-gray-200 transition-all duration-300 z-40 shadow-sm ${
           isOpen ? 'w-72' : 'w-0'
         } overflow-hidden`}
       >
@@ -143,7 +148,7 @@ export default function ConversationSidebar({
               <span>New Script</span>
             </button>
             {conversations.length > 0 && (
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap gap-y-1 items-center justify-between">
                 <p className="text-sm text-gray-500">
                   {selectMode && selectedIds.size > 0 
                     ? `${selectedIds.size} selected`
@@ -201,13 +206,6 @@ export default function ConversationSidebar({
                 {conversations.map((conv) => (
                   <div
                     key={conv.id}
-                    onClick={() => {
-                      if (selectMode) {
-                        toggleSelection(conv.id);
-                      } else {
-                        onSelectConversation(conv.id);
-                      }
-                    }}
                     className={`group relative mb-1 px-3 py-2.5 rounded-xl cursor-pointer transition-all duration-200 ${
                       selectedIds.has(conv.id)
                         ? 'bg-gray-100 border border-gray-300'
@@ -220,6 +218,7 @@ export default function ConversationSidebar({
                       <div className="flex items-center gap-2">
                         <input
                           type="text"
+                          aria-label="Script title"
                           value={editTitle}
                           onChange={(e) => setEditTitle(e.target.value)}
                           onKeyDown={(e) => {
@@ -234,35 +233,46 @@ export default function ConversationSidebar({
                     ) : (
                       <>
                         <div className="flex items-start justify-between">
-                          <div className="flex-1 min-w-0 pr-2">
-                            <h3 className="font-medium text-gray-800 text-sm truncate">
+                          <button
+                            type="button"
+                            className="flex-1 min-w-0 pr-2 text-left"
+                            aria-label={conv.title}
+                            aria-pressed={selectMode ? selectedIds.has(conv.id) : undefined}
+                            aria-current={!selectMode && currentConversationId === conv.id ? 'page' : undefined}
+                            onClick={() => selectMode ? toggleSelection(conv.id) : onSelectConversation(conv.id)}
+                          >
+                            <span className="block font-medium text-gray-800 text-sm truncate">
                               {conv.title}
-                            </h3>
-                            <div className="flex items-center gap-3 mt-1.5">
-                              <p className="text-xs text-gray-500">
-                                {conv.messages.length} msg
-                              </p>
-                              <p className="text-xs text-gray-400">
-                                {formatDate(conv.updatedAt)}
-                              </p>
-                            </div>
-                          </div>
+                            </span>
+                            <span className="flex items-center gap-3 mt-1.5">
+                              <span className="text-xs text-gray-500">{conv.messages.length} msg</span>
+                              <span className="text-xs text-gray-400">{formatDate(conv.updatedAt)}</span>
+                            </span>
+                          </button>
                           <div className="relative">
                             {selectMode ? (
-                              <div className="p-1">
+                              <button
+                                type="button"
+                                className="p-1"
+                                aria-label={`Select ${conv.title}`}
+                                aria-pressed={selectedIds.has(conv.id)}
+                                onClick={() => toggleSelection(conv.id)}
+                              >
                                 {selectedIds.has(conv.id) ? (
                                   <CheckSquare className="w-5 h-5 text-gray-800" />
                                 ) : (
                                   <Square className="w-5 h-5 text-gray-400" />
                                 )}
-                              </div>
+                              </button>
                             ) : (
                               <button
+                                aria-label={`Options for ${conv.title}`}
+                                aria-expanded={menuOpenId === conv.id}
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   setMenuOpenId(menuOpenId === conv.id ? null : conv.id);
                                 }}
-                                className="opacity-0 group-hover:opacity-100 p-1 hover:bg-gray-200 rounded-lg transition-all duration-200"
+                                className="xl:opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-1 hover:bg-gray-200 rounded-lg transition-all duration-200"
                               >
                                 <MoreVertical className="w-4 h-4 text-gray-500" />
                               </button>
@@ -304,9 +314,13 @@ export default function ConversationSidebar({
       </div>
 
       <button
+        hidden={hideToggle}
+        aria-controls="scripts-panel"
+        aria-expanded={isOpen}
+        aria-label={isOpen ? 'Close scripts' : 'Open scripts'}
         onClick={onToggle}
-        className={`fixed top-20 bg-white hover:bg-gray-50 text-gray-700 p-2 rounded-lg shadow-md border border-gray-200 transition-all duration-300 z-30 ${
-          isOpen ? 'left-[17.5rem]' : 'left-4'
+        className={`fixed top-2 xl:top-20 bg-white hover:bg-gray-50 text-gray-700 p-2 rounded-lg shadow-md border border-gray-200 z-45 ${
+          isOpen ? 'max-xl:right-2 xl:left-[17.5rem]' : 'left-2 xl:left-4'
         }`}
       >
         {isOpen ? (

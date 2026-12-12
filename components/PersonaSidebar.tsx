@@ -19,6 +19,7 @@ interface Persona {
 interface PersonaSidebarProps {
   personas: Persona[];
   isOpen: boolean;
+  hideToggle: boolean;
   onToggle: () => void;
   onDeletePersonas?: (indices: number[]) => void;
   savedPops?: { id: string; seed: string; createdAt: number; personas: Persona[] }[];
@@ -27,7 +28,7 @@ interface PersonaSidebarProps {
   insights?: { persona_name: string; overall?: { comment?: string; liked?: boolean } }[];
 }
 
-export default function PersonaSidebar({ personas, isOpen, onToggle, onDeletePersonas, savedPops = [], selectedPopId = '', onLoadPopulation, insights = [] }: PersonaSidebarProps) {
+export default function PersonaSidebar({ personas, isOpen, hideToggle, onToggle, onDeletePersonas, savedPops = [], selectedPopId = '', onLoadPopulation, insights = [] }: PersonaSidebarProps) {
   const [selectedPersona, setSelectedPersona] = useState<Persona | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [selectedIndices, setSelectedIndices] = useState<Set<number>>(new Set());
@@ -83,8 +84,10 @@ export default function PersonaSidebar({ personas, isOpen, onToggle, onDeletePer
 
   return (
     <>
-      <div 
-        className={`fixed right-0 top-0 h-full bg-white border-l border-gray-200 transition-all duration-300 z-40 shadow-sm ${
+      <div
+        id="personas-panel"
+        inert={!isOpen}
+        className={`fixed max-w-[calc(100vw-3.5rem)] right-0 top-0 h-full bg-white border-l border-gray-200 transition-all duration-300 z-40 shadow-sm ${
           isOpen ? 'w-80' : 'w-0'
         } overflow-hidden`}
       >
@@ -281,9 +284,13 @@ export default function PersonaSidebar({ personas, isOpen, onToggle, onDeletePer
 
       <Tooltip text={isOpen ? "Close panel" : "View personas"} position="left">
         <button
+          hidden={hideToggle}
           onClick={onToggle}
-          className={`fixed top-20 bg-white hover:bg-gray-50 text-gray-700 p-2 rounded-lg shadow-md border border-gray-200 transition-all duration-300 z-30 ${
-            isOpen ? 'right-[19rem]' : 'right-4'
+          aria-controls="personas-panel"
+          aria-label={isOpen ? 'Close personas' : 'Open personas'}
+          aria-expanded={isOpen}
+          className={`fixed top-2 xl:top-20 bg-white hover:bg-gray-50 text-gray-700 p-2 rounded-lg shadow-md border border-gray-200 z-45 ${
+            isOpen ? 'max-xl:left-2 xl:right-[19rem]' : 'right-2 xl:right-4'
           }`}
         >
           {isOpen ? (

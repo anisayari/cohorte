@@ -4,7 +4,7 @@ import Link from 'next/link';
 
 export default function Home() {
   return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 flex items-center justify-center p-8">
+    <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 flex flex-col items-center justify-center p-4 sm:p-8">
       <main className="max-w-4xl w-full">
         <div className="text-center mb-12">
           <h1 className="text-6xl font-bold text-gray-900 mb-4">
@@ -15,7 +15,7 @@ export default function Home() {
           </p>
         </div>
 
-        <div className="bg-white rounded-2xl shadow-xl p-8 mb-8">
+        <div className="bg-white rounded-2xl shadow-xl p-5 sm:p-8 mb-8">
           <h2 className="text-2xl font-semibold text-gray-800 mb-6">How it works</h2>
           <ol className="space-y-4">
             <li className="flex items-start gap-3">
@@ -49,7 +49,7 @@ export default function Home() {
           </ol>
         </div>
 
-        <div className="flex gap-4 items-center justify-center">
+        <div className="flex flex-col sm:flex-row gap-4 items-center justify-center">
           <Link
             className="px-8 py-4 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl shadow-lg transition-all duration-200 transform hover:scale-105 inline-block"
             href="/editor"
@@ -66,7 +66,7 @@ export default function Home() {
           </a>
         </div>
       </main>
-      <footer className="mt-12 text-center text-gray-600 absolute bottom-8">
+      <footer className="mt-12 text-center text-gray-600">
         <p>Made with ❤️ by Anis Ayari</p>
       </footer>
     </div>

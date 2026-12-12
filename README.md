@@ -55,13 +55,30 @@ Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/bui
 
 ## Local drafts
 
-The editor keeps one replaceable autosave per script and preserves older
-conversation messages. Changes are saved after one second of inactivity, on
-page exit and before changing scripts. A storage warning means the current
-edit may only be in memory. Copy your work before leaving and check browser
-storage permissions or free space. Invalid stored histories are left intact.
-Editing the text, changing personas or opening a script cancels the current
-whole-script analysis. A late response cannot replace the active draft.
+The editor keeps one replaceable autosave per script in this browser’s local
+storage and preserves older messages. It saves after one second of inactivity,
+when the tab becomes hidden, on page exit and before changing scripts. Each
+tab remembers the selected script across reloads using session storage.
+If that selection is unavailable the most recently edited script opens.
+
+On narrower screens, use **Open scripts** to create, choose or rename a
+document. Confirm a new title with Enter. Press Escape to dismiss a side panel.
+**Open personas** shows reader profiles. The formatting bar scrolls horizontally
+on phones. Deleting multiple scripts writes the new list in one operation.
+
+If saving fails, keep the page open and copy your text before leaving it.
+After checking browser storage permissions and free space, use **Retry**.
+If another tab has already changed or deleted the script, **Save a copy**
+keeps your local text, formatting, page breaks and available profiles in a
+separate document. Comments stay attached to the original. The same action
+can recover text from a script with damaged profiles without changing that
+stored record. A damaged history may still require manual recovery.
+
+Browser storage is local to this site and browser profile. It does not provide
+cross-device sync or atomic locking between tabs that save simultaneously.
+Keep important text backed up separately. Editing the text, changing personas
+or opening a script cancels the current whole-script analysis. A late response
+cannot replace the active draft.
 
 Run the offline storage, analysis and PDF pagination tests with Node.js 24 using
 `node --test tests/storage.test.mjs`. They use in-memory fixtures.

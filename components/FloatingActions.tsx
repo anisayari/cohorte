@@ -22,7 +22,7 @@ export default function FloatingActions({
   canClear
 }: FloatingActionsProps) {
   return (
-    <div className="fixed bottom-8 left-1/2 -translate-x-1/2 flex items-center gap-3 z-40">
+    <div className="fixed bottom-8 left-1/2 -translate-x-1/2 flex items-center gap-3 z-30 max-sm:gap-1 max-sm:w-max max-sm:[&_button]:px-2 max-sm:[&_button]:gap-1 max-sm:[&_button]:text-xs">
       <Tooltip text="Generate 5 personas to analyze your text" position="top">
         <button
           onClick={onGeneratePopulation}

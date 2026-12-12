@@ -13,8 +13,44 @@ export interface Conversation {
   updatedAt: string;
 }
 
+export interface Persona {
+  id?: string;
+  first_name: string;
+  last_name: string;
+  age: number;
+  city: string;
+  profession: string;
+  values?: string[];
+  mini_description?: string;
+}
+
+export type Population = { id: string; seed: string; createdAt: number; personas: Persona[] };
+
+export function isPersonaList(value: unknown): value is Persona[] {
+  return Array.isArray(value) && value.every(profile =>
+    profile && typeof profile === 'object' &&
+    ['first_name', 'last_name', 'city', 'profession'].every(field => typeof profile[field] === 'string') &&
+    Number.isFinite(profile.age) &&
+    ['id', 'gender', 'country', 'mini_description', 'income_level', 'education_level',
+      'marital_status', 'lifestyle', 'bio'].every(field => !(field in profile) || typeof profile[field] === 'string') &&
+    (!('values' in profile) || (Array.isArray(profile.values) &&
+      profile.values.every((item: unknown) => typeof item === 'string')))
+  );
+}
+
+export function readPopulations(): Population[] {
+  const raw = localStorage.getItem('cohorte_populations_v1');
+  const saved: unknown = raw === null ? [] : JSON.parse(raw);
+  if (!Array.isArray(saved) || !saved.every(item =>
+    item && typeof item.id === 'string' && typeof item.seed === 'string' &&
+    Number.isFinite(item.createdAt) && isPersonaList(item.personas)
+  )) throw new Error('Invalid saved populations');
+  return saved;
+}
+
 export class ConversationStorage {
   private static STORAGE_KEY = 'cohorte_conversations';
+  private static ACTIVE_KEY = 'cohorte_active_script';
 
   private static read(forWrite: boolean): Conversation[] {
     try {
@@ -51,6 +87,24 @@ export class ConversationStorage {
     return this.read(false).find(c => c.id === id) || null;
   }
 
+  static rememberOpenScript(id: string): void {
+    // Each tab remembers its own selection. Saving a script stays possible
+    // even when the browser denies session storage.
+    try {
+      sessionStorage.setItem(this.ACTIVE_KEY, id);
+    } catch {}
+  }
+
+  static getOpenScript(): Conversation | null {
+    const scripts = this.getAllConversations();
+    try {
+      const active = sessionStorage.getItem(this.ACTIVE_KEY);
+      return scripts.find(script => script.id === active) ?? scripts[0] ?? null;
+    } catch {
+      return scripts[0] ?? null;
+    }
+  }
+
   static saveConversation(conversation: Conversation): void {
     const conversations = this.read(true);
     const index = conversations.findIndex(c => c.id === conversation.id);
@@ -60,28 +114,49 @@ export class ConversationStorage {
   }
 
   static deleteConversation(id: string): void {
-    const conversations = this.read(true);
-    this.write(conversations.filter(c => c.id !== id));
+    this.deleteConversations(new Set([id]));
   }
 
-  static saveDraft(id: string, content: string, firstLine: string): void {
+  static deleteConversations(ids: ReadonlySet<string>, replacement?: Conversation): void {
+    const remaining = this.read(true).filter(c => !ids.has(c.id));
+    if (replacement) remaining.push(replacement);
+    this.write(remaining);
+  }
+
+  static saveDraft(id: string, content: string, firstLine: string, expected?: string | null): boolean {
     const conversations = this.read(true);
     const conversation = conversations.find(c => c.id === id);
-    if (!conversation) return; // A deleted script must never be recreated by a pending timer.
+    if (!conversation) return false;
 
+    const previous = conversation.messages.at(-1);
+    const stored = previous?.role === 'assistant' ? previous.content : null;
+    if (stored === content) return true;
+    // Do not overwrite another tab's saved edit with an older autosave.
+    if (expected !== undefined && stored !== expected) return false;
+
+    this.setDraft(conversation, content, firstLine);
+    this.write(conversations);
+    return true;
+  }
+
+  static saveCopy(content: string, firstLine: string): Conversation {
+    const copy = this.createNewConversation();
+    this.setDraft(copy, content, firstLine);
+    this.saveConversation(copy);
+    return copy;
+  }
+
+  private static setDraft(conversation: Conversation, content: string, firstLine: string): void {
     const { messages } = conversation;
-    const previous = messages[messages.length - 1];
-    if (previous?.role === 'assistant' && previous.content === content) return;
-
+    const previous = messages.at(-1);
     const timestamp = new Date().toISOString();
     const draft: Message = { role: 'assistant', content, timestamp, draft: true };
-    if (previous?.draft) messages[messages.length - 1] = draft;
+    if (previous?.role === 'assistant' && previous.draft) messages[messages.length - 1] = draft;
     else messages.push(draft);
     conversation.updatedAt = timestamp;
     if (conversation.title === 'New script' && firstLine.trim()) {
       conversation.title = firstLine.trim().slice(0, 50);
     }
-    this.write(conversations);
   }
 
   static createNewConversation(): Conversation {
@@ -95,12 +170,12 @@ export class ConversationStorage {
   }
 
   static updateConversationTitle(id: string, title: string): void {
-    const conversation = this.getConversation(id);
-    if (conversation) {
-      conversation.title = title;
-      conversation.updatedAt = new Date().toISOString();
-      this.saveConversation(conversation);
-    }
+    const conversations = this.read(true);
+    const conversation = conversations.find(c => c.id === id);
+    if (!conversation) throw new Error('Script no longer available');
+    conversation.title = title;
+    conversation.updatedAt = new Date().toISOString();
+    this.write(conversations);
   }
 
   static addMessage(conversationId: string, message: Message): void {
