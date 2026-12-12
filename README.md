@@ -63,3 +63,14 @@ You can check out [the Next.js GitHub repository](https://github.com/vercel/next
 The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
 
 Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+
+## Local drafts
+
+The editor keeps one replaceable autosave per script and preserves older
+conversation messages. Changes are saved after one second of inactivity, on
+page exit and before changing scripts. A storage warning means the current
+edit may only be in memory. Copy your work before leaving and check browser
+storage permissions or free space. Invalid stored histories are left intact.
+
+Run the offline storage tests with Node.js 24 using
+`node --test tests/storage.test.mjs`. They use in-memory fixtures.

@@ -11,7 +11,7 @@ import FloatingActions from '@/components/FloatingActions';
 import CommentsRail from '@/components/CommentsRail';
 import SelectionPopup from '@/components/SelectionPopup';
 import PersonaCommentModal from '@/components/PersonaCommentModal';
-import { ConversationStorage, Conversation, Message } from '@/lib/conversation-storage';
+import { ConversationStorage, Conversation } from '@/lib/conversation-storage';
 import { CommentStorage } from '@/lib/comment-storage';
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
@@ -50,6 +50,8 @@ export default function EditorPage() {
   const [textAlign, setTextAlign] = useState<'left' | 'center' | 'right' | 'justify'>('left');
   const editorRef = useRef<HTMLDivElement>(null);
   
+  const lastSavedState = useRef<string | null>(null);
+  const [storageError, setStorageError] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [personaSidebarOpen, setPersonaSidebarOpen] = useState(true);
   const [currentConversation, setCurrentConversation] = useState<Conversation | null>(null);
@@ -59,7 +61,6 @@ export default function EditorPage() {
     const conversations = ConversationStorage.getAllConversations();
     if (conversations.length > 0) {
       const latest = conversations[0];
-      setCurrentConversation(latest);
       loadConversationContent(latest);
     } else {
       createNewConversation();
@@ -401,33 +402,39 @@ export default function EditorPage() {
   };
 
   const createNewConversation = () => {
+    if (!saveCurrentState()) return;
     const newConv = ConversationStorage.createNewConversation();
-    ConversationStorage.saveConversation(newConv);
-    setCurrentConversation(newConv);
-    setContent('');
-    setPersonas([]);
-    setHasHighlights(false);
+    try {
+      ConversationStorage.saveConversation(newConv);
+      setStorageError(false);
+    } catch {
+      setStorageError(true);
+      return;
+    }
+    loadConversationContent(newConv);
   };
 
   const loadConversationContent = (conversation: Conversation) => {
-    setCurrentConversation(conversation);
-    // Load the last state from the conversation messages
-    if (conversation.messages.length > 0) {
-      const lastMessage = conversation.messages[conversation.messages.length - 1];
-      if (lastMessage.role === 'assistant') {
-        try {
-          const data = JSON.parse(lastMessage.content);
-          setContent(data.content || '');
-          setPersonas(data.personas || []);
-          setHasHighlights(data.hasHighlights || false);
-        } catch (e) {
-          console.error('Failed to parse conversation state', e);
-        }
+    const previous = conversation.messages[conversation.messages.length - 1];
+    try {
+      const state = previous?.role === 'assistant' ? JSON.parse(previous.content) : {};
+      if (!state || typeof state !== 'object' || Array.isArray(state) ||
+          ('content' in state && typeof state.content !== 'string') ||
+          ('personas' in state && !Array.isArray(state.personas))) {
+        throw new Error('Invalid script');
       }
-    } else {
-      setContent('');
-      setPersonas([]);
-      setHasHighlights(false);
+      lastSavedState.current = JSON.stringify({
+        content: state.content ?? '', personas: state.personas ?? [], hasHighlights: state.hasHighlights === true,
+      });
+      setCurrentConversation(conversation);
+      setContent(state.content ?? '');
+      setPersonas(state.personas ?? []);
+      setHasHighlights(state.hasHighlights === true);
+      setInsights([]);
+      setSelectedPopId('');
+      setStorageError(false);
+    } catch {
+      setStorageError(true);
     }
   };
 
@@ -652,45 +659,46 @@ export default function EditorPage() {
   };
 
   const saveCurrentState = useCallback(() => {
-    if (!currentConversation) return;
-    
-    const state = {
-      content: content,
-      personas: personas,
-      hasHighlights: hasHighlights
-    };
-    
-    const message: Message = {
-      role: 'assistant',
-      content: JSON.stringify(state),
-      timestamp: new Date().toISOString()
-    };
-    
-    ConversationStorage.addMessage(currentConversation.id, message);
-    
-    // Update title if it's still the default
-    if (currentConversation.title === 'New script' && editorRef.current?.innerText) {
-      const firstLine = editorRef.current.innerText.split('\n')[0].slice(0, 50);
-      if (firstLine) {
-        ConversationStorage.updateConversationTitle(currentConversation.id, firstLine);
-      }
+    if (!currentConversation) return true;
+    try {
+      const state = JSON.stringify({ content, personas, hasHighlights });
+      if (state === lastSavedState.current) return true;
+      const firstLine = editorRef.current?.innerText.split('\n')[0] ?? '';
+      ConversationStorage.saveDraft(currentConversation.id, state, firstLine);
+      lastSavedState.current = state;
+      setStorageError(false);
+      return true;
+    } catch {
+      setStorageError(true);
+      return false;
     }
-  }, [currentConversation, content, personas, hasHighlights, editorRef]);
+  }, [currentConversation, content, personas, hasHighlights]);
 
-  // Auto-save when content changes
+  // Keep the delayed write for typing, but flush before a tab closes or a
+  // different document replaces the editor's contents.
   useEffect(() => {
     if (!currentConversation) return;
-    const timer = setTimeout(() => {
-      saveCurrentState();
-    }, 1000);
-    return () => clearTimeout(timer);
-  }, [content, personas, hasHighlights, currentConversation, saveCurrentState]);
+    const timer = window.setTimeout(saveCurrentState, 1000);
+    const flush = () => { saveCurrentState(); };
+    window.addEventListener('pagehide', flush);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('pagehide', flush);
+    };
+  }, [currentConversation, saveCurrentState]);
 
   return (
     <div className="min-h-screen bg-gray-100">
+      {storageError && (
+        <div role="alert" className="fixed top-3 left-1/2 -translate-x-1/2 z-50 bg-red-50 text-red-900 p-3 rounded shadow">
+          Script storage unavailable, full or damaged. Copy your text before leaving this page.
+        </div>
+      )}
       <ConversationSidebar
         currentConversationId={currentConversation?.id || null}
+        onStorageError={() => setStorageError(true)}
         onSelectConversation={(id) => {
+          if (!saveCurrentState()) return;
           const conv = ConversationStorage.getConversation(id);
           if (conv) loadConversationContent(conv);
         }}

@@ -1,6 +1,6 @@
 'use client';
 
-import { forwardRef, useEffect, useCallback, useState } from 'react';
+import { forwardRef, useEffect, useCallback } from 'react';
 import AddPageButton from './AddPageButton';
 
 interface EditorDocumentProps {
@@ -10,9 +10,6 @@ interface EditorDocumentProps {
 
 const EditorDocument = forwardRef<HTMLDivElement, EditorDocumentProps>(
   ({ content, onContentChange }, ref) => {
-    const [pages, setPages] = useState<number[]>([1]);
-    // Tooltips removed: comments shown in the right rail only
-    
     const handleInput = useCallback((e: React.FormEvent<HTMLDivElement>) => {
       const target = e.currentTarget;
       onContentChange(target.innerHTML);
@@ -33,33 +30,39 @@ const EditorDocument = forwardRef<HTMLDivElement, EditorDocumentProps>(
     };
 
     useEffect(() => {
-      // Set initial content if provided
-      if (ref && 'current' in ref && ref.current && !ref.current.innerHTML && content) {
+      // Also clear the DOM when opening a blank script. Avoid touching a
+      // matching DOM during typing, so the active selection stays in place.
+      if (ref && 'current' in ref && ref.current && ref.current.innerHTML !== content) {
         ref.current.innerHTML = content;
       }
     }, [content, ref]);
 
-    // Sync external content updates (e.g., AI highlighting) to the editor
-    useEffect(() => {
-      if (ref && 'current' in ref && ref.current && content) {
-        if (ref.current.innerHTML !== content) {
-          ref.current.innerHTML = content;
-        }
-      }
-    }, [content, ref]);
-
-
     const handleAddPage = () => {
-      setPages([...pages, pages.length + 1]);
+      if (!ref || !('current' in ref) || !ref.current) return;
+      const editor = ref.current;
+      // Keep every page inside the same editable document. Serialising only
+      // the last edited element used to replace earlier pages on autosave.
+      const separator = document.createElement('hr');
+      separator.setAttribute('data-page-break', 'true');
+      separator.contentEditable = 'false';
+      const next = document.createElement('div');
+      next.append(document.createElement('br'));
+      editor.append(separator, next);
+      onContentChange(editor.innerHTML);
+      editor.focus();
+      window.getSelection()?.collapse(next, 0);
+      next.scrollIntoView({ block: 'center' });
     };
 
     return (
       <div className="flex flex-col items-center py-8 px-4">
-        {pages.map((pageNum, index) => (
-          <div key={pageNum} className="w-full max-w-4xl mb-4">
+          <div className="w-full max-w-4xl mb-4">
             <div className="bg-white shadow-lg rounded-sm" style={{ minHeight: '1056px' }}>
               <div
-                ref={index === 0 ? ref : undefined}
+                ref={ref}
+                role="textbox"
+                aria-multiline="true"
+                aria-label="Script"
                 contentEditable
                 suppressContentEditableWarning
                 className="outline-none p-24 min-h-full"
@@ -78,7 +81,6 @@ const EditorDocument = forwardRef<HTMLDivElement, EditorDocumentProps>(
               />
             </div>
           </div>
-        ))}
         <AddPageButton onAddPage={handleAddPage} />
         
         <style jsx>{`
@@ -120,7 +122,17 @@ const EditorDocument = forwardRef<HTMLDivElement, EditorDocumentProps>(
             outline: none;
           }
           
+          :global(hr[data-page-break]) {
+            margin: 3rem 0;
+            border-top: 2px dashed #cbd5e1;
+            break-after: page;
+          }
+
           @media print {
+            :global(hr[data-page-break]) {
+              margin: 0;
+              border: 0;
+            }
             .bg-gray-100 {
               background: white !important;
             }

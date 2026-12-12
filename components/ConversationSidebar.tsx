@@ -11,6 +11,7 @@ interface ConversationSidebarProps {
   onNewConversation: () => void;
   isOpen: boolean;
   onToggle: () => void;
+  onStorageError: () => void;
 }
 
 export default function ConversationSidebar({
@@ -18,7 +19,8 @@ export default function ConversationSidebar({
   onSelectConversation,
   onNewConversation,
   isOpen,
-  onToggle
+  onToggle,
+  onStorageError
 }: ConversationSidebarProps) {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -30,15 +32,16 @@ export default function ConversationSidebar({
 
   useEffect(() => {
     loadConversations();
-    const interval = setInterval(loadConversations, 2000);
-    return () => clearInterval(interval);
+    window.addEventListener('conversationsUpdated', loadConversations);
+    window.addEventListener('storage', loadConversations);
+    return () => {
+      window.removeEventListener('conversationsUpdated', loadConversations);
+      window.removeEventListener('storage', loadConversations);
+    };
   }, []);
 
   const loadConversations = () => {
-    const convs = ConversationStorage.getAllConversations();
-    setConversations(convs.sort((a, b) => 
-      new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
-    ));
+    setConversations(ConversationStorage.getAllConversations());
   };
 
   const handleDelete = (id: string) => {
@@ -54,12 +57,13 @@ export default function ConversationSidebar({
   };
 
   const confirmDelete = () => {
-    selectedIds.forEach(id => {
-      ConversationStorage.deleteConversation(id);
-      if (currentConversationId === id) {
-        onNewConversation();
-      }
-    });
+    try {
+      selectedIds.forEach(id => ConversationStorage.deleteConversation(id));
+    } catch {
+      onStorageError();
+      return;
+    }
+    if (currentConversationId && selectedIds.has(currentConversationId)) onNewConversation();
     loadConversations();
     setSelectedIds(new Set());
     setSelectMode(false);
@@ -91,7 +95,12 @@ export default function ConversationSidebar({
 
   const saveTitle = (id: string) => {
     if (editTitle.trim()) {
-      ConversationStorage.updateConversationTitle(id, editTitle.trim());
+      try {
+        ConversationStorage.updateConversationTitle(id, editTitle.trim());
+      } catch {
+        onStorageError();
+        return;
+      }
       loadConversations();
     }
     setEditingId(null);
